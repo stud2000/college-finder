@@ -8,42 +8,55 @@
 body{font-family:system-ui,sans-serif;max-width:60rem;margin:auto;padding:1rem}
 h1{border-bottom:4px solid #1f6f5c;padding-bottom:.5rem}
 form{display:flex;flex-wrap:wrap;gap:.75rem}
-select,input{font:inherit;padding:.4rem;display:block}
+select,input,button{font:inherit;padding:.4rem}
+label select,label input{display:block}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;margin-top:1rem}
 th,td{text-align:left;padding:.5rem;border-bottom:1px solid #8886}
+.saved{background:#1f6f5c33}
 </style>
 <h1>College Finder</h1>
-<p><strong>Demo data only. These colleges and cutoffs are made up.</strong></p>
+<p>Degree engineering after 12th, CAP Round I 2026-27, selected Amravati-region colleges. <a id="src" target="_blank" rel="noopener">Official list</a></p>
+<p>Diploma admissions, other rounds, years, districts and placements are not added yet.</p>
 <form id="f">
-<label>I have completed<select name="path"><option value="diploma">10th (want diploma)</option><option value="degree12">12th (want degree)</option><option value="degreeDiploma">Diploma (want degree)</option></select></label>
-<label>District<select name="district"><option value="">All</option><option>Pune</option><option>Nashik</option></select></label>
-<label>Year<select name="year"><option value="">All</option><option>2026</option><option>2025</option></select></label>
-<label>Your score<input name="score" type="number" min="0" max="100" step="0.01"></label>
+<label>Your MHT-CET percentile<input id="score" type="number" min="0" max="100" step="0.01"></label>
+<label>Category<select id="cat"><option value="open">Open</option><option value="sc">SC</option></select></label>
+<label>District<select id="district"><option value="">All</option></select></label>
+<label>Branch<select id="branch"><option value="">All</option></select></label>
+<label>College name<input id="q" type="search"></label>
+<label>Sort<select id="sort"><option value="high">Highest cutoff</option><option value="low">Lowest cutoff</option></select></label>
+<label><input id="only" type="checkbox"> Saved only</label>
 </form>
-<p id="status"></p>
-<div class="scroll"><table><thead><tr><th>College<th>District<th>Branch<th>Year<th>Round<th>Cutoff<th>Placement rate</tr></thead><tbody id="b"></tbody></table></div>
+<p id="status">Loading…</p>
+<div class="scroll"><table><thead><tr><th>Save<th>College<th>District<th>Branch<th>Cutoff<th>Your score</tr></thead><tbody id="b"></tbody></table></div>
 <script>
-const f=document.getElementById("f"),b=document.getElementById("b"),s=document.getElementById("status");
-let latest=0;
-async function load(){
-  const id=++latest;
-  try{
-    const res=await fetch("/api/cutoffs?"+new URLSearchParams(new FormData(f)));
-    if(!res.ok) throw new Error();
-    const rows=await res.json();
-    if(id!==latest) return;
-    b.replaceChildren(...rows.map(r=>{
-      const tr=document.createElement("tr");
-      for(const v of [r.college,r.district,r.branch,r.year,r.round,r.cutoff,r.placementRate??"Not available"])
-        tr.insertCell().textContent=v;
-      return tr;
-    }));
-    s.textContent=rows.length?"":"No matches. Try another district or score.";
-  }catch{s.textContent="Could not load cutoffs. Refresh the page.";}
+const $=id=>document.getElementById(id);
+let rows=[],saved=new Set();
+try{saved=new Set(JSON.parse(localStorage.getItem("saved")||"[]"))}catch{}
+function draw(){
+  const cat=$("cat").value,score=$("score").value,q=$("q").value.toLowerCase();
+  const list=rows.filter(r=>(!$("district").value||r.district===$("district").value)&&(!$("branch").value||r.branch===$("branch").value)&&r.college.toLowerCase().includes(q)&&(!$("only").checked||saved.has(r.college+r.branch)))
+    .sort((a,b)=>$("sort").value==="high"?b[cat]-a[cat]:a[cat]-b[cat]);
+  $("b").replaceChildren(...list.map(r=>{
+    const tr=document.createElement("tr"),key=r.college+r.branch,btn=document.createElement("button");
+    btn.textContent=saved.has(key)?"★":"☆";
+    btn.setAttribute("aria-label","Save "+r.branch+" at "+r.college);
+    btn.onclick=()=>{saved.has(key)?saved.delete(key):saved.add(key);try{localStorage.setItem("saved",JSON.stringify([...saved]))}catch{}draw()};
+    tr.className=saved.has(key)?"saved":"";
+    tr.insertCell().append(btn);
+    const gap=score===""?null:Number(score)-r[cat];
+    const note=gap===null?"Enter percentile":gap>=0?"At or above cutoff":gap>=-2?"Slightly below":"Below cutoff";
+    for(const v of [r.college,r.district,r.branch,r[cat].toFixed(2),note]) tr.insertCell().textContent=v;
+    return tr;
+  }));
+  $("status").textContent=list.length+" results. A past cutoff does not guarantee admission.";
 }
-f.addEventListener("input",load);
-f.addEventListener("submit",e=>e.preventDefault());
-load();
+fetch("/api/cutoffs").then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{
+  rows=d;$("src").href=d[0].source;
+  for(const k of ["district","branch"]) for(const v of [...new Set(d.map(r=>r[k]))].sort()) $(k).add(new Option(v));
+  draw();
+}).catch(()=>$("status").textContent="Could not load cutoffs. Refresh the page.");
+$("f").addEventListener("input",draw);
+$("f").addEventListener("submit",e=>e.preventDefault());
 </script>
 </html>
