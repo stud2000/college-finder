@@ -4,52 +4,69 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>College Finder</title>
 <style>
-:root{color-scheme:light dark}
-body{font-family:system-ui,sans-serif;max-width:60rem;margin:auto;padding:1rem}
-h1{border-bottom:4px solid #1f6f5c;padding-bottom:.5rem}
-form{display:flex;flex-wrap:wrap;gap:.75rem}
-select,input,button{font:inherit;padding:.4rem}
-label select,label input{display:block}
-.scroll{overflow-x:auto}
-table{width:100%;border-collapse:collapse;margin-top:1rem}
-th,td{text-align:left;padding:.5rem;border-bottom:1px solid #8886}
-.saved{background:#1f6f5c33}
+:root{color-scheme:light dark;--bg:#f3f6f5;--card:#fff;--ink:#16241f;--muted:#566a63;--line:#d5dfdb;--brand:#14624f;--good:#14624f;--near:#8a5a00;--low:#a33a2a}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1715;--card:#18231f;--ink:#e8f0ed;--muted:#9db0a9;--line:#2c3b36;--good:#6fd1b4;--near:#e8b657;--low:#f2988a}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+header{background:var(--brand);color:#fff;padding:2rem 1rem}
+header div,main{max-width:64rem;margin:auto}
+h1{margin:0;font-size:2rem}
+header p{margin:.25rem 0 0}
+a{color:inherit}
+main{padding:1rem}
+form,article{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem}
+form,#list{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))}
+label{font-size:.85rem;color:var(--muted)}
+select,input:not([type=checkbox]),button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.5rem}
+label select,label input:not([type=checkbox]){display:block;width:100%}
+article{display:flex;flex-direction:column;gap:.25rem}
+article h2{margin:0;font-size:1.05rem}
+article p{margin:0;color:var(--muted)}
+article .cut{font-size:1.8rem;font-weight:700;color:var(--ink)}
+article .good{color:var(--good)}article .near{color:var(--near)}article .low{color:var(--low)}
+article button{margin-top:auto;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--good);color:var(--good)}
+:focus-visible{outline:3px solid var(--good);outline-offset:2px}
 </style>
+<header><div>
 <h1>College Finder</h1>
-<p>Degree engineering after 12th, CAP Round I 2026-27, selected Amravati-region colleges. <a id="src" target="_blank" rel="noopener">Official list</a></p>
-<p>Diploma admissions, other rounds, years, districts and placements are not added yet.</p>
+<p>Degree engineering after 12th · CAP Round I 2026-27 · <a id="src" target="_blank" rel="noopener">Official list</a></p>
+</div></header>
+<main>
 <form id="f">
-<label>Your MHT-CET percentile<input id="score" type="number" min="0" max="100" step="0.01"></label>
+<label>Your MHT-CET percentile<input id="score" type="number" min="0" max="100" step="0.01" placeholder="e.g. 88.50"></label>
 <label>Category<select id="cat"><option value="open">Open</option><option value="sc">SC</option></select></label>
-<label>District<select id="district"><option value="">All</option></select></label>
-<label>Branch<select id="branch"><option value="">All</option></select></label>
-<label>College name<input id="q" type="search"></label>
-<label>Sort<select id="sort"><option value="high">Highest cutoff</option><option value="low">Lowest cutoff</option></select></label>
-<label><input id="only" type="checkbox"> Saved only</label>
+<label>District<select id="district"><option value="">All districts</option></select></label>
+<label>Branch<select id="branch"><option value="">All branches</option></select></label>
+<label>College name<input id="q" type="search" placeholder="Search"></label>
+<label>Sort by<select id="sort"><option value="high">Highest cutoff</option><option value="low">Lowest cutoff</option></select></label>
+<label><input id="only" type="checkbox"> Show saved only</label>
 </form>
-<p id="status">Loading…</p>
-<div class="scroll"><table><thead><tr><th>Save<th>College<th>District<th>Branch<th>Cutoff<th>Your score</tr></thead><tbody id="b"></tbody></table></div>
+<p id="status" aria-live="polite">Loading…</p>
+<div id="list"></div>
+<p>Selected colleges only. Diploma admissions, other rounds, years and placements are not added yet.</p>
+</main>
 <script>
 const $=id=>document.getElementById(id);
 let rows=[],saved=new Set();
 try{saved=new Set(JSON.parse(localStorage.getItem("saved")||"[]"))}catch{}
+const el=(tag,text,cls="")=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e};
 function draw(){
   const cat=$("cat").value,score=$("score").value,q=$("q").value.toLowerCase();
   const list=rows.filter(r=>(!$("district").value||r.district===$("district").value)&&(!$("branch").value||r.branch===$("branch").value)&&r.college.toLowerCase().includes(q)&&(!$("only").checked||saved.has(r.college+r.branch)))
     .sort((a,b)=>$("sort").value==="high"?b[cat]-a[cat]:a[cat]-b[cat]);
-  $("b").replaceChildren(...list.map(r=>{
-    const tr=document.createElement("tr"),key=r.college+r.branch,btn=document.createElement("button");
-    btn.textContent=saved.has(key)?"★":"☆";
-    btn.setAttribute("aria-label","Save "+r.branch+" at "+r.college);
-    btn.onclick=()=>{saved.has(key)?saved.delete(key):saved.add(key);try{localStorage.setItem("saved",JSON.stringify([...saved]))}catch{}draw()};
-    tr.className=saved.has(key)?"saved":"";
-    tr.insertCell().append(btn);
+  $("list").replaceChildren(...list.map(r=>{
+    const card=el("article",""),key=r.college+r.branch,on=saved.has(key);
     const gap=score===""?null:Number(score)-r[cat];
-    const note=gap===null?"Enter percentile":gap>=0?"At or above cutoff":gap>=-2?"Slightly below":"Below cutoff";
-    for(const v of [r.college,r.district,r.branch,r[cat].toFixed(2),note]) tr.insertCell().textContent=v;
-    return tr;
+    const [note,cls]=gap===null?["Enter your percentile to compare",""]:gap>=0?["At or above cutoff","good"]:gap>=-2?["Slightly below cutoff","near"]:["Below cutoff","low"];
+    const btn=el("button",on?"★ Saved":"☆ Save");
+    btn.setAttribute("aria-pressed",on);
+    btn.setAttribute("aria-label","Save "+r.branch+" at "+r.college);
+    btn.onclick=()=>{on?saved.delete(key):saved.add(key);try{localStorage.setItem("saved",JSON.stringify([...saved]))}catch{}draw()};
+    card.append(el("h2",r.branch),el("p",r.college),el("p",r.district),el("p",r[cat].toFixed(2),"cut"),el("p","closing percentile"),el("p",note,cls),btn);
+    return card;
   }));
-  $("status").textContent=list.length+" results. A past cutoff does not guarantee admission.";
+  $("status").textContent=(list.length?list.length+" results.":"No matches. Try changing a filter.")+" A past cutoff does not guarantee admission.";
 }
 fetch("/api/cutoffs").then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{
   rows=d;$("src").href=d[0].source;
