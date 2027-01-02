@@ -30,12 +30,13 @@ button[aria-pressed=true]{border-color:var(--good);color:var(--good)}
 </style>
 <header><div>
 <h1>College Finder</h1>
-<p>Degree engineering after 12th · CAP Round I 2026-27 · <a id="src" target="_blank" rel="noopener">Official list</a></p>
+<p>Degree engineering after 12th · CAP Round I 2026-27 · <a id="src" target="_blank" rel="noopener" href="https://cappublicdocs2026.blob.core.windows.net/documents/2026ENGG_CAP1_MH_CutOff_V1.pdf">Official list</a></p>
 </div></header>
 <main>
 <form id="f">
 <label>Your MHT-CET percentile<input id="score" type="number" min="0" max="100" step="0.01" placeholder="e.g. 88.50"></label>
-<label>Category<select id="cat"><option value="open">Open</option><option value="sc">SC</option></select></label>
+<label>Category<select id="cat"></select></label>
+<label>Seat type<select id="seat"><option value="">All seat types</option></select></label>
 <label>District<select id="district"><option value="">All districts</option></select></label>
 <label>Branch<select id="branch"><option value="">All branches</option></select></label>
 <label>College name<input id="q" type="search" placeholder="Search"></label>
@@ -44,36 +45,47 @@ button[aria-pressed=true]{border-color:var(--good);color:var(--good)}
 </form>
 <p id="status" aria-live="polite">Loading…</p>
 <div id="list"></div>
-<p>Selected colleges only. Diploma admissions, other rounds, years and placements are not added yet.</p>
+<button id="more" hidden>Show more</button>
+<p>Districts are inferred from college names, not from the official list. Diploma admissions, other rounds, years and placements are not added yet.</p>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 let rows=[],saved=new Set();
 try{saved=new Set(JSON.parse(localStorage.getItem("saved")||"[]"))}catch{}
 const el=(tag,text,cls="")=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e};
+const base=k=>k.replace(/^((?:G|L|DEF|PWD)[A-Z0-9]*?)[HOS](?= |$)/,"$1");
+const value=(r,cat)=>Math.max(...Object.entries(r.cuts).filter(([k])=>base(k)===cat).map(([,v])=>v));
+let limit=60;
 function draw(){
   const cat=$("cat").value,score=$("score").value,q=$("q").value.toLowerCase();
-  const list=rows.filter(r=>(!$("district").value||r.district===$("district").value)&&(!$("branch").value||r.branch===$("branch").value)&&r.college.toLowerCase().includes(q)&&(!$("only").checked||saved.has(r.college+r.branch)))
-    .sort((a,b)=>$("sort").value==="high"?b[cat]-a[cat]:a[cat]-b[cat]);
-  $("list").replaceChildren(...list.map(r=>{
-    const card=el("article",""),key=r.college+r.branch,on=saved.has(key);
-    const gap=score===""?null:Number(score)-r[cat];
+  const list=rows.filter(r=>(!$("district").value||r.district===$("district").value)&&(!$("branch").value||r.branch===$("branch").value)&&(!$("seat").value||r.seat===$("seat").value)&&r.college.toLowerCase().includes(q)&&(!$("only").checked||saved.has(r.key)))
+    .map(r=>({...r,cut:value(r,cat)})).filter(r=>r.cut>=0)
+    .sort((a,b)=>$("sort").value==="high"?b.cut-a.cut:a.cut-b.cut);
+  $("list").replaceChildren(...list.slice(0,limit).map(r=>{
+    const card=el("article",""),on=saved.has(r.key);
+    const gap=score===""?null:Number(score)-r.cut;
     const [note,cls]=gap===null?["Enter your percentile to compare",""]:gap>=0?["At or above cutoff","good"]:gap>=-2?["Slightly below cutoff","near"]:["Below cutoff","low"];
     const btn=el("button",on?"★ Saved":"☆ Save");
     btn.setAttribute("aria-pressed",on);
     btn.setAttribute("aria-label","Save "+r.branch+" at "+r.college);
-    btn.onclick=()=>{on?saved.delete(key):saved.add(key);try{localStorage.setItem("saved",JSON.stringify([...saved]))}catch{}draw()};
-    card.append(el("h2",r.branch),el("p",r.college),el("p",r.district),el("p",r[cat].toFixed(2),"cut"),el("p","closing percentile"),el("p",note,cls),btn);
+    btn.onclick=()=>{on?saved.delete(r.key):saved.add(r.key);try{localStorage.setItem("saved",JSON.stringify([...saved]))}catch{}draw()};
+    const all=el("details","");
+    all.append(el("summary","All categories"),...Object.entries(r.cuts).map(([k,v])=>el("p",k+": "+v.toFixed(2))));
+    card.append(el("h2",r.branch),el("p",r.college),el("p",r.district+" · "+r.seat),el("p",r.cut.toFixed(2),"cut"),el("p","closing percentile"+(r.page?" · PDF page "+r.page:"")),el("p",note,cls),all,btn);
     return card;
   }));
+  $("more").hidden=list.length<=limit;
   $("status").textContent=(list.length?list.length+" results.":"No matches. Try changing a filter.")+" A past cutoff does not guarantee admission.";
 }
 fetch("/api/cutoffs").then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{
-  rows=d;$("src").href=d[0].source;
-  for(const k of ["district","branch"]) for(const v of [...new Set(d.map(r=>r[k]))].sort()) $(k).add(new Option(v));
+  rows=d.map(r=>Array.isArray(r)?r:["",r.college,r.district,r.branch,"State or Home University",null,{GOPEN:r.open,GSC:r.sc}]).map(([code,college,district,branch,seat,page,cuts])=>({key:code+branch+seat+page,college,district,branch,seat,page,cuts}));
+  for(const [id,k] of [["district","district"],["branch","branch"],["seat","seat"]]) for(const v of [...new Set(rows.map(r=>r[k]))].sort()) $(id).add(new Option(v));
+  for(const v of [...new Set(rows.flatMap(r=>Object.keys(r.cuts).map(base)))].sort()) $("cat").add(new Option(v));
+  $("cat").value="GOPEN";
   draw();
 }).catch(()=>$("status").textContent="Could not load cutoffs. Refresh the page.");
-$("f").addEventListener("input",draw);
+$("f").addEventListener("input",()=>{limit=60;draw()});
 $("f").addEventListener("submit",e=>e.preventDefault());
+$("more").onclick=()=>{limit+=60;draw()};
 </script>
 </html>
