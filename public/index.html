@@ -42,8 +42,10 @@ button[aria-pressed=true]{border-color:var(--good);color:var(--good)}
 <label>College name<input id="q" type="search" placeholder="Search"></label>
 <label>Sort by<select id="sort"><option value="high">Highest cutoff</option><option value="low">Lowest cutoff</option></select></label>
 <label><input id="only" type="checkbox"> Show saved only</label>
+<label><input id="reach" type="checkbox"> Only colleges within my reach (up to 2 above my percentile)</label>
 </form>
 <p id="status" aria-live="polite">Loading…</p>
+<p><button id="csv">Download saved list</button></p>
 <div id="list"></div>
 <button id="more" hidden>Show more</button>
 <p>Districts are inferred from college names, not from the official list. Diploma admissions, other rounds, years and placements are not added yet.</p>
@@ -59,7 +61,7 @@ let limit=60;
 function draw(){
   const cat=$("cat").value,score=$("score").value,q=$("q").value.toLowerCase();
   const list=rows.filter(r=>(!$("district").value||r.district===$("district").value)&&(!$("branch").value||r.branch===$("branch").value)&&(!$("seat").value||r.seat===$("seat").value)&&r.college.toLowerCase().includes(q)&&(!$("only").checked||saved.has(r.key)))
-    .map(r=>({...r,cut:value(r,cat)})).filter(r=>r.cut>=0)
+    .map(r=>({...r,cut:value(r,cat)})).filter(r=>r.cut>=0&&(!$("reach").checked||score===""||r.cut<=Number(score)+2))
     .sort((a,b)=>$("sort").value==="high"?b.cut-a.cut:a.cut-b.cut);
   $("list").replaceChildren(...list.slice(0,limit).map(r=>{
     const card=el("article",""),on=saved.has(r.key);
@@ -71,7 +73,9 @@ function draw(){
     btn.onclick=()=>{on?saved.delete(r.key):saved.add(r.key);try{localStorage.setItem("saved",JSON.stringify([...saved]))}catch{}draw()};
     const all=el("details","");
     all.append(el("summary","All categories"),...Object.entries(r.cuts).map(([k,v])=>el("p",k+": "+v.toFixed(2))));
-    card.append(el("h2",r.branch),el("p",r.college),el("p",r.district+" · "+r.seat),el("p",r.cut.toFixed(2),"cut"),el("p","closing percentile"+(r.page?" · PDF page "+r.page:"")),el("p",note,cls),all,btn);
+    card.append(el("h2",r.branch),el("p",r.college),el("p",r.district+" · "+r.seat),el("p",r.cut.toFixed(2),"cut"),el("p","closing percentile"),el("p",note,cls),all);
+    if(r.page){const a=el("a","Verify on PDF page "+r.page);a.href=$("src").href+"#page="+r.page;a.target="_blank";a.rel="noopener";card.append(a)}
+    card.append(btn);
     return card;
   }));
   $("more").hidden=list.length<=limit;
@@ -86,6 +90,14 @@ fetch("/api/cutoffs").then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{
 }).catch(()=>$("status").textContent="Could not load cutoffs. Refresh the page.");
 $("f").addEventListener("input",()=>{limit=60;draw()});
 $("f").addEventListener("submit",e=>e.preventDefault());
+$("csv").onclick=()=>{
+  const mine=rows.filter(r=>saved.has(r.key));
+  if(!mine.length){$("status").textContent="Save at least one college first.";return}
+  const data=[["College","Branch","District","Seat type","Category","Percentile","PDF page"],...mine.map(r=>{const v=value(r,$("cat").value);return [r.college,r.branch,r.district,r.seat,$("cat").value,v>=0?v:"",r.page]})];
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([data.map(x=>x.map(c=>'"'+String(c??"").replace(/"/g,'""')+'"').join(",")).join("\n")],{type:"text/csv"}));
+  a.download="my-college-list.csv";a.click();URL.revokeObjectURL(a.href);
+};
 $("more").onclick=()=>{limit+=60;draw()};
 </script>
 </html>
